@@ -1,0 +1,203 @@
+// ==== CORE STATE ====
+let mode = null, currentTask = 0, score = 0, correct = 0, total = 0;
+let taskStart, timer, playerIndex = 0;
+let playerScores = [0,0], playerAccuracies = [0,0], playerTimes = [0,0];
+const totalFriendTasks = 7;
+let tasks = [];
+
+// ==== DOM ELEMENTS ====
+const homeScreen = document.getElementById('homeScreen');
+const gameScreen = document.getElementById('gameScreen');
+const winnerScreen = document.getElementById('winnerScreen');
+const playerLabel = document.getElementById('playerLabel');
+const scoreDisplay = document.getElementById('scoreDisplay');
+const taskText = document.getElementById('taskText');
+const optionsBox = document.getElementById('optionsBox');
+const optBtns = [document.getElementById('opt1'), document.getElementById('opt2'), document.getElementById('opt3'), document.getElementById('opt4')];
+const winnerText = document.getElementById('winnerText');
+const playAgainBtn = document.getElementById('playAgainBtn');
+const homeBtn = document.getElementById('homeBtn');
+const progressBar = document.getElementById('progressBar');
+const canvas = document.getElementById('particleCanvas');
+const ctx = canvas.getContext('2d');
+
+// Fix canvas sizing
+window.onresize = () => { canvas.width = window.innerWidth; canvas.height = window.innerHeight; };
+window.onresize();
+
+// ==== TASK GENERATOR ====
+function generateTask() {
+  const type = Math.floor(Math.random() * 3);
+  if (type == 0) {
+    const a = Math.floor(Math.random() * 9) + 1, b = Math.floor(Math.random() * 9) + 1;
+    return { q: `${a} + ${b}`, answer: a + b };
+  } else if (type == 1) {
+    const colors = ["RED", "BLUE", "GREEN", "YELLOW"];
+    const text = colors[Math.floor(Math.random() * 4)];
+    const color = colors[Math.floor(Math.random() * 4)];
+    return { q: `<span style="color:${color.toLowerCase()}">${text}</span><br>Match?`, answer: (text === color) ? "YES" : "NO" };
+  } else {
+    const arrows = ["⬆️", "⬇️", "⬅️", "➡️"];
+    const target = arrows[Math.floor(Math.random() * 4)];
+    return { q: `Tap ${target}`, answer: target };
+  }
+}
+
+// ==== NAVIGATION ====
+document.getElementById('soloBtn').onclick = () => { mode = "solo"; startSolo(); };
+document.getElementById('friendBtn').onclick = () => { mode = "friend"; startFriendMode(); };
+homeBtn.onclick = () => { location.reload(); }; // Cleanest way to reset state
+playAgainBtn.onclick = () => { winnerScreen.classList.add('hidden'); startFriendMode(); };
+
+function startSolo() {
+  homeScreen.classList.add('hidden');
+  gameScreen.classList.remove('hidden');
+  playerLabel.textContent = "Solo Mode (Survival)";
+  score = 0; correct = 0; total = 0; currentTask = 0; tasks = [];
+  nextTask();
+}
+
+function startFriendMode() {
+  homeScreen.classList.add('hidden');
+  gameScreen.classList.remove('hidden');
+  playerIndex = 0; playerScores = [0, 0]; playerAccuracies = [0, 0]; playerTimes = [0, 0];
+  score = 0; correct = 0; total = 0; currentTask = 0; tasks = [];
+  for (let i = 0; i < totalFriendTasks; i++) tasks.push(generateTask());
+  playerLabel.textContent = "Player 1";
+  nextTask();
+}
+
+// ==== GAME ENGINE ====
+function nextTask() {
+  if (mode === "solo") {
+    tasks.push(generateTask());
+  } else if (currentTask >= totalFriendTasks) {
+    playerIndex === 0 ? transitionToPlayerTwo() : showFriendWinner();
+    return;
+  }
+
+  const t = tasks[currentTask];
+  taskText.innerHTML = t.q;
+  
+  // Generate Distractors
+  let optionsArr = [];
+  if (typeof t.answer === "number") {
+    optionsArr = [t.answer, t.answer + 1, t.answer - 1, t.answer + 2].sort(() => Math.random() - 0.5);
+  } else if (t.answer === "YES" || t.answer === "NO") {
+    optionsArr = ["YES", "NO"];
+  } else {
+    optionsArr = ["⬆️", "⬇️", "⬅️", "➡️"].sort(() => Math.random() - 0.5);
+  }
+
+  optBtns.forEach((btn, i) => {
+    if (optionsArr[i]) {
+      btn.style.display = "inline-block";
+      btn.innerHTML = optionsArr[i];
+      btn.onclick = () => checkAnswer(optionsArr[i], t.answer);
+    } else {
+      btn.style.display = "none";
+    }
+  });
+  startTimer();
+}
+
+function startTimer() {
+  clearInterval(timer);
+  const limit = 2500;
+  taskStart = Date.now();
+  timer = setInterval(() => {
+    let p = 1 - (Date.now() - taskStart) / limit;
+    progressBar.style.width = (p * 100) + "%";
+    if (p <= 0) { clearInterval(timer); handleFailure(); }
+  }, 20);
+}
+
+function checkAnswer(sel, ans) {
+  clearInterval(timer);
+  if (sel == ans) {
+    score += 10; correct++; total++;
+    if (mode === "friend") playerTimes[playerIndex] += (Date.now() - taskStart);
+    currentTask++;
+    updateScoreDisplay();
+    nextTask();
+  } else {
+    handleFailure();
+  }
+}
+
+function handleFailure() {
+  if (mode === "solo") {
+    endSolo();
+  } else {
+    total++; currentTask++;
+    updateScoreDisplay();
+    nextTask();
+  }
+}
+
+function updateScoreDisplay() {
+  scoreDisplay.textContent = `Score: ${score} | Acc: ${Math.round((correct / Math.max(1, total)) * 100)}%`;
+}
+
+// ==== TRANSITIONS ====
+function transitionToPlayerTwo() {
+  playerScores[0] = score;
+  playerAccuracies[0] = Math.round((correct / total) * 100);
+  playerIndex = 1; score = 0; correct = 0; total = 0; currentTask = 0;
+  tasks = []; for (let i = 0; i < totalFriendTasks; i++) tasks.push(generateTask());
+
+  optionsBox.style.display = "none";
+  playerLabel.textContent = "Switch Players!";
+  let count = 3;
+  let interval = setInterval(() => {
+    taskText.innerHTML = `Player 2 starts in ${count}...`;
+    count--;
+    if (count < 0) {
+      clearInterval(interval);
+      optionsBox.style.display = "grid";
+      playerLabel.textContent = "Player 2";
+      nextTask();
+    }
+  }, 1000);
+}
+
+function endSolo() {
+  gameScreen.classList.add('hidden');
+  winnerScreen.classList.remove('hidden');
+  const acc = Math.round((correct / Math.max(1, total)) * 100);
+  const brainAge = Math.max(18, 80 - (score / 5));
+  winnerText.innerHTML = `<h2>Game Over</h2>Brain Age: ${brainAge} 🧠<br>Score: ${score}<br>Accuracy: ${acc}%`;
+  createParticles(100);
+  homeBtn.style.display = "inline-block";
+}
+
+function showFriendWinner() {
+  playerScores[1] = score;
+  gameScreen.classList.add('hidden');
+  winnerScreen.classList.remove('hidden');
+  let winMsg = (playerScores[0] > playerScores[1]) ? "Player 1 Wins!" : (playerScores[1] > playerScores[0]) ? "Player 2 Wins!" : "It's a Tie!";
+  winnerText.innerHTML = `<h2>${winMsg}</h2>P1: ${playerScores[0]} pts | P2: ${playerScores[1]} pts`;
+  createParticles(150);
+  playAgainBtn.style.display = "inline-block";
+  homeBtn.style.display = "inline-block";
+}
+
+// ==== VISUALS ====
+let particles = [];
+function createParticles(count) {
+  particles = [];
+  for (let i = 0; i < count; i++) {
+    particles.push({ x: canvas.width / 2, y: canvas.height / 2, vx: (Math.random() - 0.5) * 10, vy: (Math.random() - 0.5) * 10, size: Math.random() * 5, color: `white` });
+  }
+  requestAnimationFrame(animateParticles);
+}
+function animateParticles() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  particles.forEach((p, i) => {
+    p.x += p.vx; p.y += p.vy; p.vy += 0.1;
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x, p.y, p.size, p.size);
+  });
+  if (particles.length > 0) requestAnimationFrame(animateParticles);
+}
+
